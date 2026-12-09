@@ -46,7 +46,7 @@ def hue_weight(h, center, width):
     return np.clip(1 - d / width, 0, 1)
 
 
-def grade(rgb, exposure=-0.6):
+def grade(rgb, exposure=-0.2):
     x = rgb.astype(np.float64) / 255.0
     # 1. Експозиція вниз (low-key)
     x = np.clip(x * 2 ** exposure, 0, 1)
@@ -57,14 +57,14 @@ def grade(rgb, exposure=-0.6):
     wy = hue_weight(h, 65, 35)         # жовто-зелені
     wb = hue_weight(h, 210, 50)        # сині/блакитні
     wo = hue_weight(h, 30, 25)         # помаранчеві (шкіра)
-    h = h - 45 * wg - 12 * wy          # зсув відтінку в бік оливкового
-    s = s * (1 - 0.35 * wg - 0.10 * wy - 0.6 * wb)
-    v = v * (1 - 0.25 * wg - 0.15 * wb)  # темніша зелень/небо
+    h = h - 22 * wg - 8 * wy          # зсув відтінку в бік оливкового
+    s = s * (1 - 0.22 * wg - 0.05 * wy - 0.5 * wb)
+    v = v * (1 - 0.12 * wg - 0.1 * wb)  # темніша зелень/небо
     s = s * (1 + 0.05 * wo)
     x = hsv_to_rgb(h, np.clip(s, 0, 1), v)
 
     # 3. Тональна крива: м'який S-контраст, підняті чорні, притиснуті світла (мат)
-    x = curve(x, [(0, 0.05), (0.08, 0.07), (0.25, 0.17), (0.5, 0.42), (0.75, 0.66), (1, 0.76)])
+    x = curve(x, [(0, 0.05), (0.08, 0.08), (0.25, 0.22), (0.5, 0.49), (0.75, 0.73), (1, 0.84)])
 
     # 4. Split toning: теплі/оливкові тіні, кремові світла
     lum = (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2])[..., None]
@@ -74,7 +74,7 @@ def grade(rgb, exposure=-0.6):
 
     # 5. Загальна насиченість трохи вниз
     lum = (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2])[..., None]
-    x = lum + (x - lum) * 0.85
+    x = lum + (x - lum) * 0.9
     return np.clip(x * 255, 0, 255)
 
 
@@ -89,7 +89,7 @@ def main():
     ap.add_argument("inputs", nargs="+")
     ap.add_argument("-o", "--out", default="out")
     ap.add_argument("--strength", type=float, default=1.0, help="0..1 змішування з оригіналом")
-    ap.add_argument("--exposure", type=float, default=-0.6, help="у стопах")
+    ap.add_argument("--exposure", type=float, default=-0.2, help="у стопах")
     ap.add_argument("--grain", type=float, default=4.0)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
