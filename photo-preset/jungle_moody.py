@@ -46,9 +46,40 @@ def hue_weight(h, center, width):
     return np.clip(1 - d / width, 0, 1)
 
 
-def grade(rgb, exposure=-0.2):
+def _box(a, r, axis):
+    c = np.cumsum(np.pad(a, [(r + 1, r) if i == axis else (0, 0) for i in range(2)], mode="edge"), axis=axis)
+    n = a.shape[axis]
+    hi = np.take(c, np.arange(2 * r + 1, 2 * r + 1 + n), axis=axis)
+    lo = np.take(c, np.arange(0, n), axis=axis)
+    return (hi - lo) / (2 * r + 1)
+
+
+def _blur(a, r):
+    """Наближення гаусового розмиття трьома box-фільтрами."""
+    k = max(1, int(r / 1.7))
+    for _ in range(3):
+        a = _box(_box(a, k, 0), k, 1)
+    return a
+
+
+def local_tonemap(x, compress=0.6, radius_frac=0.04, detail=1.15):
+    """Стискає різницю між світлою шкірою і темним фоном (як Highlights-/Shadows+),
+    зберігаючи локальний контраст (текстуру)."""
+    L = np.clip(0.2126 * x[..., 0] + 0.7152 * x[..., 1] + 0.0722 * x[..., 2], 1e-4, 1)
+    logL = np.log2(L)
+    r = max(2, int(radius_frac * max(x.shape[:2])))
+    base = _blur(logL, r)
+    det = logL - base
+    anchor = np.log2(0.18)
+    newlog = anchor + (base - anchor) * compress + det * detail
+    gain = 2 ** (newlog - logL)
+    return np.clip(x * gain[..., None], 0, 1)
+
+
+def grade(rgb, exposure=-0.45):
     x = rgb.astype(np.float64) / 255.0
-    # 1. Експозиція вниз (low-key)
+    # 1. Локальне вирівнювання (приглушити засвічену шкіру, витягнути фон) + експозиція вниз
+    x = local_tonemap(x)
     x = np.clip(x * 2 ** exposure, 0, 1)
 
     # 2. HSL: зелень -> оливкова/жовта, менше насиченості; сині/блакитні гасимо
@@ -64,7 +95,7 @@ def grade(rgb, exposure=-0.2):
     x = hsv_to_rgb(h, np.clip(s, 0, 1), v)
 
     # 3. Тональна крива: м'який S-контраст, підняті чорні, притиснуті світла (мат)
-    x = curve(x, [(0, 0.05), (0.08, 0.08), (0.25, 0.22), (0.5, 0.49), (0.75, 0.73), (1, 0.84)])
+    x = curve(x, [(0, 0.045), (0.08, 0.065), (0.25, 0.19), (0.5, 0.44), (0.75, 0.66), (1, 0.77)])
 
     # 4. Split toning: теплі/оливкові тіні, кремові світла
     lum = (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2])[..., None]
@@ -89,7 +120,7 @@ def main():
     ap.add_argument("inputs", nargs="+")
     ap.add_argument("-o", "--out", default="out")
     ap.add_argument("--strength", type=float, default=1.0, help="0..1 змішування з оригіналом")
-    ap.add_argument("--exposure", type=float, default=-0.2, help="у стопах")
+    ap.add_argument("--exposure", type=float, default=-0.45, help="у стопах")
     ap.add_argument("--grain", type=float, default=4.0)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
